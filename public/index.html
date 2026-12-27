@@ -32,6 +32,8 @@ li b{display:block;font-variant-numeric:tabular-nums}
 li span{display:block;color:var(--dim);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 a{color:var(--go)}
 li a{padding:8px}
+#app{display:flex;gap:14px;align-items:center;justify-content:space-between;margin-top:28px;padding-top:20px;border-top:1px solid var(--line)}
+#app p{margin:0;color:var(--dim);font-size:14px}
 footer{margin-top:36px;color:var(--dim);font-size:14px}
 </style>
 </head>
@@ -48,6 +50,10 @@ footer{margin-top:36px;color:var(--dim);font-size:14px}
   </form>
   <p id="status" role="status">Downloads start as soon as you paste, in the highest quality X has.</p>
   <ul id="list"></ul>
+  <section id="app" hidden>
+    <p>Install xgrab to send posts here from X’s share menu.</p>
+    <button id="install" type="button">Install</button>
+  </section>
   <footer id="tip">Drag <a id="mark" href="#">Grab video</a> to your bookmarks bar, then click it while viewing any post.</footer>
 </main>
 <script>
@@ -132,7 +138,28 @@ document.addEventListener('paste', (e) => {
 $('mark').href = `javascript:void open('${location.origin}/?url='+encodeURIComponent(location.href))`;
 $('mark').onclick = (e) => e.preventDefault();
 
-if (matchMedia('(pointer: coarse)').matches) $('tip').hidden = true;
+const phone = matchMedia('(pointer: coarse)').matches;
+if (phone) $('tip').hidden = true;
+
+// Chrome on Android offers this event when xgrab can be installed.
+let prompt;
+addEventListener('beforeinstallprompt', (e) => {
+  if (!phone) return;
+  e.preventDefault();
+  prompt = e;
+  $('app').hidden = false;
+});
+$('install').onclick = async () => {
+  if (!prompt) return;
+  const p = prompt;
+  prompt = null;
+  $('app').hidden = true;
+  await p.prompt();
+};
+addEventListener('appinstalled', () => {
+  $('app').hidden = true;
+  say('Installed. In X, tap Share, then choose xgrab.');
+});
 
 // Links arrive from the bookmark (?url=) or Android's share menu (often in ?text=).
 const q = new URLSearchParams(location.search);

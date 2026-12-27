@@ -15,7 +15,7 @@ Set up each browser by opening `https://YOUR-ADDRESS/#key=YOUR-KEY` once.
 
 ## Android
 
-1. In Chrome, open the address with your key, then menu > Add to Home screen > Install.
+1. In Chrome, open the address with your key, then tap **Install** on the page (or menu > Add to Home screen > Install).
 2. In X: Share > Share via… > xgrab. The video goes to Downloads.
 
 ## iPhone
