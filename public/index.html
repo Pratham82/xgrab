@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>xgrab</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#eef1ee">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121614">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef1ee,#121614);--panel:light-dark(#fff,#1b211e);--ink:light-dark(#17201b,#e6ece8);--dim:light-dark(#5a675f,#94a39a);--line:light-dark(#ccd4ce,#323c36);--go:light-dark(#0b6b43,#5fd39a);--on:light-dark(#fff,#0c1b13);--bad:light-dark(#a8321f,#ff9a85)}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;display:grid;grid-template-columns:minmax(0,1fr);align-content:center;justify-items:center;padding:32px 16px}
+main{width:min(640px,100%)}
+h1{font-size:clamp(30px,6vw,44px);line-height:1.1;letter-spacing:-.03em;margin:0 0 20px;text-wrap:balance}
+form{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px}
+form:focus-within{border-color:var(--go);box-shadow:0 0 0 3px color-mix(in srgb,var(--go) 25%,transparent)}
+input{flex:1;min-width:0;border:0;background:none;color:inherit;font:inherit;padding:10px 12px;outline:0}
+button{border:0;border-radius:8px;background:var(--go);color:var(--on);font:inherit;font-weight:600;padding:10px 18px;cursor:pointer}
+button:disabled{opacity:.6;cursor:wait}
+button:focus-visible,a:focus-visible{outline:2px solid var(--go);outline-offset:3px}
+[hidden]{display:none!important}
+#status{min-height:24px;margin:14px 2px;color:var(--dim)}
+#status.bad{color:var(--bad)}
+ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+li{display:flex;gap:14px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px}
+li img{width:72px;height:72px;object-fit:cover;border-radius:6px;flex:none}
+li div{min-width:0;flex:1}
+li b{display:block;font-variant-numeric:tabular-nums}
+li span{display:block;color:var(--dim);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+a{color:var(--go)}
+li a{padding:8px}
+footer{margin-top:36px;color:var(--dim);font-size:14px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Paste a post. Get the video.</h1>
+  <form id="f">
+    <input id="link" aria-label="Link to an X post" placeholder="https://x.com/…/status/…" autocomplete="off" spellcheck="false" autofocus>
+    <button id="go">Download</button>
+  </form>
+  <form id="unlock" hidden>
+    <input id="key" type="password" aria-label="Your xgrab key" placeholder="Your xgrab key" autocomplete="current-password">
+    <button>Unlock</button>
+  </form>
+  <p id="status" role="status">Downloads start as soon as you paste, in the highest quality X has.</p>
+  <ul id="list"></ul>
+  <footer id="tip">Drag <a id="mark" href="#">Grab video</a> to your bookmarks bar, then click it while viewing any post.</footer>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let busy = false, waiting = '';
+
+const say = (text, bad) => { $('status').textContent = text; $('status').className = bad ? 'bad' : ''; };
+
+function save(v) {
+  const a = document.createElement('a');
+  a.href = '/api/download?' + new URLSearchParams({ url: v.url, name: v.name });
+  a.download = v.name;
+  a.click();
+}
+
+function row(v) {
+  const li = document.createElement('li');
+  if (v.thumb) { const i = new Image(); i.src = v.thumb; i.alt = ''; i.onerror = () => i.remove(); li.append(i); }
+  const d = document.createElement('div'), b = document.createElement('b'), s = document.createElement('span');
+  b.textContent = v.width ? `${v.width} × ${v.height}` : 'MP4';
+  if (v.bitrate) b.textContent += ` · ${(v.bitrate / 1e6).toFixed(1)} Mbps`;
+  s.textContent = v.name;
+  d.append(b, s);
+  const again = document.createElement('a');
+  again.href = '#'; again.textContent = 'Save again';
+  again.onclick = (e) => { e.preventDefault(); save(v); };
+  li.append(d, again);
+  return li;
+}
+
+function lock(text = 'Enter your key once to use xgrab on this device.', bad) {
+  $('f').hidden = true; $('unlock').hidden = false; $('key').focus();
+  say(text, bad);
+}
+
+async function unlock(key) {
+  try {
+    const r = await fetch('/api/login', { method: 'POST', body: key.trim() });
+    if (!r.ok) return lock((await r.json()).error, true);
+  } catch { return say('Couldn’t reach xgrab. Check your connection.', true); }
+  $('key').value = ''; $('unlock').hidden = true; $('f').hidden = false;
+  say('This device is ready.');
+  if (waiting) { const w = waiting; waiting = ''; grab(w); }
+}
+$('unlock').onsubmit = (e) => { e.preventDefault(); unlock($('key').value); };
+
+async function grab(link) {
+  link = link.trim();
+  if (busy || !link) return;
+  busy = $('go').disabled = true;
+  $('list').replaceChildren();
+  say('Finding the best version…');
+  try {
+    const r = await fetch('/api/resolve?' + new URLSearchParams({ url: link }));
+    if (r.status === 401) { waiting = link; return lock(); }
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error);
+    $('list').append(...data.videos.map(row));
+    for (const [i, v] of data.videos.entries()) {
+      if (i) await new Promise((ok) => setTimeout(ok, 800));
+      save(v);
+    }
+    say(data.videos.length > 1 ? `Downloading ${data.videos.length} videos. Your browser may ask to allow this.` : 'Downloading. Paste another whenever you like.');
+    $('link').select();
+  } catch (e) {
+    say(e instanceof TypeError ? ['localhost', '127.0.0.1'].includes(location.hostname) ? 'xgrab isn’t running. Start it again in Terminal.' : 'Couldn’t reach xgrab. Check your connection.' : e.message, true);
+  } finally {
+    busy = $('go').disabled = false;
+  }
+}
+
+$('f').onsubmit = (e) => { e.preventDefault(); grab($('link').value); };
+// Paste anywhere on the page: replace the field and go.
+document.addEventListener('paste', (e) => {
+  if (e.target === $('key')) return;
+  const text = e.clipboardData.getData('text').trim();
+  if (!text) return;
+  e.preventDefault();
+  $('link').value = text;
+  grab(text);
+});
+$('mark').href = `javascript:void open('${location.origin}/?url='+encodeURIComponent(location.href))`;
+$('mark').onclick = (e) => e.preventDefault();
+
+if (matchMedia('(pointer: coarse)').matches) $('tip').hidden = true;
+
+// Links arrive from the bookmark (?url=) or Android's share menu (often in ?text=).
+const q = new URLSearchParams(location.search);
+const given = ['url', 'text', 'title'].map((k) => q.get(k)?.match(/https?:\/\/\S+/)?.[0]).find(Boolean);
+const key = location.hash.match(/^#key=(.+)/)?.[1];
+if (given || key) history.replaceState(null, '', '/');
+if (given) $('link').value = given;
+if (key) { waiting = given || ''; unlock(decodeURIComponent(key)); }
+else if (given) grab(given);
+</script>
+</body>
+</html>

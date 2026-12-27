@@ -1,0 +1,10 @@
+{
+  "name": "xgrab",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node xgrab.mjs",
+    "test": "node --test"
+  }
+}
