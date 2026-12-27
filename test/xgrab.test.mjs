@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 
 process.env.XGRAB_KEY = 'secret';
 const { resolve, pickBest, tweetId, isVideoFile } = await import('../lib/core.mjs');
-const { bestRoute, downloadRoute, loginRoute } = await import('../lib/routes.mjs');
+const { bestRoute, downloadRoute, loginRoute, createKeyRoute, roleRoute } = await import('../lib/routes.mjs');
 
 const file = (s) => `https://video.twimg.com/amplify_video/1/vid/avc1/${s}x${s}/v${s}.mp4?tag=29`;
 const variants = [
@@ -83,4 +83,17 @@ test('login sets a cookie that works', async () => {
   assert.match(cookie, /HttpOnly.*Secure/);
   const res = await call(downloadRoute, `/api/download?url=${encodeURIComponent(file(1080))}&name=a.mp4`, { cookie: cookie.split(';')[0] });
   assert.equal(res.status, 200);
+});
+
+test('the main key creates working keys, and those cannot create more', async () => {
+  const create = (key) => createKeyRoute(new Request('https://h/api/key', { method: 'POST', headers: { 'x-key': key } }));
+  assert.equal((await create('')).status, 403);
+  const { key } = await (await create('secret')).json();
+  assert.equal((await call(bestRoute, `/api/best?url=${post(1)}`, { 'x-key': key })).status, 200);
+  assert.equal((await create(key)).status, 403);
+  const forged = key.slice(0, -1) + (key.endsWith('0') ? '1' : '0');
+  assert.equal((await call(bestRoute, `/api/best?url=${post(1)}`, { 'x-key': forged })).status, 401);
+  const login = await loginRoute(new Request('https://h/api/login', { method: 'POST', body: key }));
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+  assert.equal((await (await call(roleRoute, '/api/key', { cookie })).json()).role, 'guest');
 });

@@ -13,6 +13,11 @@ Run these inside this folder. They need a Vercel account.
 
 Set up each browser by opening `https://YOUR-ADDRESS/#key=YOUR-KEY` once.
 
+### Keys for other devices or people
+
+On a device unlocked with your main key, tap **Create a key**, then share the link or save the key.
+These keys can download but can't create more keys. Changing `XGRAB_KEY` cancels all of them.
+
 ## Android
 
 1. In Chrome, open the address with your key, then tap **Install** on the page (or menu > Add to Home screen > Install).

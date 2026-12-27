@@ -32,6 +32,12 @@ li b{display:block;font-variant-numeric:tabular-nums}
 li span{display:block;color:var(--dim);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 a{color:var(--go)}
 li a{padding:8px}
+.away{position:absolute;left:-9999px;width:1px}
+#keys{margin-top:28px;padding-top:20px;border-top:1px solid var(--line)}
+#keys p{margin:0 0 12px;color:var(--dim);font-size:14px}
+#keys code{display:block;padding:12px;margin-bottom:12px;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere;user-select:all}
+.plain{background:none;color:var(--go);border:1px solid var(--line)}
+#made button{margin:0 8px 8px 0}
 #app{display:flex;gap:14px;align-items:center;justify-content:space-between;margin-top:28px;padding-top:20px;border-top:1px solid var(--line)}
 #app p{margin:0;color:var(--dim);font-size:14px}
 footer{margin-top:36px;color:var(--dim);font-size:14px}
@@ -45,7 +51,8 @@ footer{margin-top:36px;color:var(--dim);font-size:14px}
     <button id="go">Download</button>
   </form>
   <form id="unlock" hidden>
-    <input id="key" type="password" aria-label="Your xgrab key" placeholder="Your xgrab key" autocomplete="current-password">
+    <input class="away" name="username" value="xgrab" autocomplete="username" tabindex="-1" aria-hidden="true" readonly>
+    <input id="key" name="password" type="password" aria-label="Your xgrab key" placeholder="Your xgrab key" autocomplete="current-password">
     <button>Unlock</button>
   </form>
   <p id="status" role="status">Downloads start as soon as you paste, in the highest quality X has.</p>
@@ -53,6 +60,20 @@ footer{margin-top:36px;color:var(--dim);font-size:14px}
   <section id="app" hidden>
     <p>Install xgrab to send posts here from X’s share menu.</p>
     <button id="install" type="button">Install</button>
+  </section>
+  <section id="keys" hidden>
+    <div id="make">
+      <p>Setting up another device or person? Give them their own key.</p>
+      <button id="create" class="plain" type="button">Create a key</button>
+    </div>
+    <div id="made" hidden>
+      <p>Save this key now. It won’t be shown again. Opening the link unlocks the device.</p>
+      <code id="newkey"></code>
+      <button id="share" type="button">Share link</button>
+      <button id="copylink" type="button">Copy link</button>
+      <button id="copykey" class="plain" type="button">Copy key</button>
+      <button id="saved" class="plain" type="button">I’ve saved it</button>
+    </div>
   </section>
   <footer id="tip">Drag <a id="mark" href="#">Grab video</a> to your bookmarks bar, then click it while viewing any post.</footer>
 </main>
@@ -85,20 +106,51 @@ function row(v) {
 }
 
 function lock(text = 'Enter your key once to use xgrab on this device.', bad) {
-  $('f').hidden = true; $('unlock').hidden = false; $('key').focus();
+  $('f').hidden = $('keys').hidden = true; $('unlock').hidden = false; $('key').focus();
   say(text, bad);
 }
 
 async function unlock(key) {
   try {
     const r = await fetch('/api/login', { method: 'POST', body: key.trim() });
-    if (!r.ok) return lock((await r.json()).error, true);
+    const data = await r.json();
+    if (!r.ok) return lock(data.error, true);
+    $('keys').hidden = data.role !== 'owner';
   } catch { return say('Couldn’t reach xgrab. Check your connection.', true); }
   $('key').value = ''; $('unlock').hidden = true; $('f').hidden = false;
   say('This device is ready.');
   if (waiting) { const w = waiting; waiting = ''; grab(w); }
 }
 $('unlock').onsubmit = (e) => { e.preventDefault(); unlock($('key').value); };
+
+let link = '';
+$('create').onclick = async () => {
+  $('create').disabled = true;
+  try {
+    const r = await fetch('/api/key', { method: 'POST' });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error);
+    link = `${location.origin}/#key=${data.key}`;
+    $('newkey').textContent = data.key;
+    $('share').hidden = !navigator.share;
+    $('make').hidden = true; $('made').hidden = false;
+  } catch (e) {
+    say(e instanceof TypeError ? 'Couldn’t reach xgrab. Check your connection.' : e.message, true);
+  } finally { $('create').disabled = false; }
+};
+$('share').onclick = () => navigator.share({ title: 'xgrab', url: link }).catch(() => {});
+async function copy(button, text) {
+  const label = button.textContent;
+  try { await navigator.clipboard.writeText(text); button.textContent = 'Copied'; }
+  catch { button.textContent = 'Select it and copy'; }
+  setTimeout(() => { button.textContent = label; }, 1500);
+}
+$('copylink').onclick = (e) => copy(e.currentTarget, link);
+$('copykey').onclick = (e) => copy(e.currentTarget, $('newkey').textContent);
+$('saved').onclick = () => {
+  link = $('newkey').textContent = '';
+  $('made').hidden = true; $('make').hidden = false;
+};
 
 async function grab(link) {
   link = link.trim();
@@ -168,7 +220,13 @@ const key = location.hash.match(/^#key=(.+)/)?.[1];
 if (given || key) history.replaceState(null, '', '/');
 if (given) $('link').value = given;
 if (key) { waiting = given || ''; unlock(decodeURIComponent(key)); }
-else if (given) grab(given);
+else {
+  if (given) grab(given);
+  fetch('/api/key').then((r) => r.json()).then(({ role }) => {
+    if (!role) { waiting ||= given || ''; lock(); }
+    $('keys').hidden = role !== 'owner';
+  }).catch(() => {});
+}
 </script>
 </body>
 </html>
